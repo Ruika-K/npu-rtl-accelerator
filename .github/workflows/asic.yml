@@ -20,11 +20,11 @@ jobs:
       matrix:
         include:
           - design: conv_engine
-            tag: p33-mc
-            overrides: -c CLOCK_PERIOD=33
-          - design: conv_engine
-            tag: p30-mc
+            tag: p30
             overrides: -c CLOCK_PERIOD=30
+          - design: conv_engine
+            tag: p40
+            overrides: -c CLOCK_PERIOD=40
     env:
       LIBRELANE: github:librelane/librelane/3.0.17
       RUN: asic/${{ matrix.design }}/runs/${{ matrix.tag }}

@@ -2,7 +2,9 @@
 
 // Requantization unit: one int32 accumulator value -> one int8 activation.
 //
-// Implements docs/architecture.md section 3.3 as a fixed 6-stage pipeline:
+// Implements docs/architecture.md section 3.3 as a fixed 7-stage pipeline:
+//   S0  acc, bias registered                                   (the bias is selected
+//       through a wide mux in conv_engine; the add gets a cycle of its own)
 //   S1  sum     = acc + bias                                   (33-bit signed)
 //   S2a lo      = sum * mult[15:0], hi = sum * mult[31:16]     (two halves)
 //   S2b prod    = hi * 2^16 + lo  ( = sum * mult)              (65-bit signed)
@@ -51,10 +53,42 @@ module requant_unit
   localparam int unsigned SAT_W  = 14;                 // saturated width of the shifted product
 
   // ---------------------------------------------------------------------------
+  // Stage 0: input registers
+  // ---------------------------------------------------------------------------
+  logic                    s0_valid_q;
+  logic signed [ACC_W-1:0] s0_acc_q, s0_bias_q, s0_mult_q;
+  logic [RQ_SHIFT_W-1:0]   s0_shift_q;
+  logic signed [ACT_W-1:0] s0_z_q, s0_min_q, s0_max_q;
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      s0_valid_q <= 1'b0;
+      s0_acc_q   <= '0;
+      s0_bias_q  <= '0;
+      s0_mult_q  <= '0;
+      s0_shift_q <= '0;
+      s0_z_q     <= '0;
+      s0_min_q   <= '0;
+      s0_max_q   <= '0;
+    end else begin
+      s0_valid_q <= valid_i;
+      if (valid_i) begin
+        s0_acc_q   <= acc_i;
+        s0_bias_q  <= bias_i;
+        s0_mult_q  <= mult_i;
+        s0_shift_q <= shift_i;
+        s0_z_q     <= z_out_i;
+        s0_min_q   <= act_min_i;
+        s0_max_q   <= act_max_i;
+      end
+    end
+  end
+
+  // ---------------------------------------------------------------------------
   // Stage 1: bias add
   // ---------------------------------------------------------------------------
   logic signed [SUM_W-1:0] sum_c;
-  assign sum_c = $signed({acc_i[ACC_W-1], acc_i}) + $signed({bias_i[ACC_W-1], bias_i});
+  assign sum_c = $signed({s0_acc_q[ACC_W-1], s0_acc_q}) + $signed({s0_bias_q[ACC_W-1], s0_bias_q});
 
   logic                     s1_valid_q;
   logic signed [SUM_W-1:0]  s1_sum_q;
@@ -72,14 +106,14 @@ module requant_unit
       s1_min_q   <= '0;
       s1_max_q   <= '0;
     end else begin
-      s1_valid_q <= valid_i;
-      if (valid_i) begin
+      s1_valid_q <= s0_valid_q;
+      if (s0_valid_q) begin
         s1_sum_q   <= sum_c;
-        s1_mult_q  <= mult_i;
-        s1_shift_q <= shift_i;
-        s1_z_q     <= z_out_i;
-        s1_min_q   <= act_min_i;
-        s1_max_q   <= act_max_i;
+        s1_mult_q  <= s0_mult_q;
+        s1_shift_q <= s0_shift_q;
+        s1_z_q     <= s0_z_q;
+        s1_min_q   <= s0_min_q;
+        s1_max_q   <= s0_max_q;
       end
     end
   end

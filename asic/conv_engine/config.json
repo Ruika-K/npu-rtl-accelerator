@@ -9,7 +9,7 @@
   ],
   "USE_SLANG": true,
   "CLOCK_PORT": "clk_i",
-  "CLOCK_PERIOD": 33,
+  "CLOCK_PERIOD": 30,
   "FP_CORE_UTIL": 45,
   "PL_TARGET_DENSITY_PCT": 55,
   "PDK": "sky130A",
@@ -18,12 +18,17 @@
   "RUN_POST_GRT_DESIGN_REPAIR": true,
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1,
-  "PNR_CORNERS": [
-    "max_ss_100C_1v60",
-    "nom_tt_025C_1v80",
-    "min_ff_n40C_1v95"
-  ],
   "TIMING_VIOLATION_CORNERS": [
     "*"
+  ],
+  "EXTRA_EXCLUDED_CELLS": [
+    "sky130_fd_sc_hd__clkdlybuf4s15_1",
+    "sky130_fd_sc_hd__clkdlybuf4s15_2",
+    "sky130_fd_sc_hd__clkdlybuf4s18_1",
+    "sky130_fd_sc_hd__clkdlybuf4s18_2",
+    "sky130_fd_sc_hd__clkdlybuf4s25_1",
+    "sky130_fd_sc_hd__clkdlybuf4s25_2",
+    "sky130_fd_sc_hd__clkdlybuf4s50_1",
+    "sky130_fd_sc_hd__clkdlybuf4s50_2"
   ]
 }

@@ -15,7 +15,7 @@ of the layer constants (ADR-018), which accounts for about 900 of its flip-flops
 | Target | Logic | Flip-flops | Block RAM | Multipliers | Fmax |
 | --- | --- | --- | --- | --- | --- |
 | Xilinx 7-series, `synth_xilinx` (no place and route) | 16050 LUT + 1936 MUXF7/8 | 14971 | 40 RAMB36 + 1 RAMB18 | 110 DSP48E1 | - |
-| Lattice ECP5-85k (LFE5U-85F, speed 8), `synth_ecp5 -abc9` + nextpnr-ecp5 | 21653 LUT4 cells (25%) | 15437 (18%) | 81 DP16KD (39%) | 113 MULT18X18D (72%) | 58.8 to 60.6 MHz |
+| Lattice ECP5-85k (LFE5U-85F, speed 8), `synth_ecp5 -abc9` + nextpnr-ecp5 | 21463 LUT4 cells (25%) | 16246 (19%) | 81 DP16KD (39%) | 113 MULT18X18D (72%) | 58.5 to 75.4 MHz |
 
 The ECP5 run places the core inside `synth/npu_top_ooc.sv`, which feeds the 273 input bits from a shift register
 and XOR-reduces the 211 output bits so that the core fits the package pins. The wrapper adds 485 flip-flops and
@@ -63,6 +63,7 @@ commit on the M6 branch; xc7 from the per-module report, ECP5 from nextpnr's dev
 | `99104df` | Requant layer constants kept per unit (ADR-018), `conv_engine` setup products pipelined, running bias prefetch pointer | 17987 | 3329 | 110 | 27310 (32%) | Routed, 57.1 to 60.5 MHz over three seeds |
 | `1e543d1` | Requant shift over two stages, current layer's cycle count in a local register | 16112 | 2040 | 110 | 21910 (26%) | Routed, 58.5 to 67.2 MHz over three seeds |
 | `b9210b7` | Register-file address windows decoded with equality tests | 16050 | 1936 | 110 | 21653 (25%) | Routed, 58.8 to 60.6 MHz over three seeds |
+| `48e79c6` | Requant input register stage (made for the SKY130 slow corner, `docs/asic.md`) | 16075 | 1909 | 110 | 21463 (25%) | Routed, 58.5 to 75.4 MHz over three seeds |
 
 What each step taught:
 
@@ -118,6 +119,7 @@ fix is judged by the worst of the three, not by one run.
 | Round five, shift over two stages (`dc3b7cc`) | 56.0 MHz: the per-layer cycle counter loop in `npu_sequencer` (labelled with AXI and register-file signals, see below) | 65.8 MHz: the same path | 60.9 MHz: the same path | 56.0 MHz |
 | Round five (`1e543d1`) | 67.2 MHz: requant low-half multiply, inside one unit | 58.5 MHz: host read address decode into the descriptor RAM | 58.8 MHz: requant high-half multiply, inside one unit | 58.5 MHz |
 | Round six, address windows by equality (`b9210b7`) | 59.4 MHz: requant low-half multiply | 58.8 MHz: host register read mux into its output register (all LUTs and routing) | 60.6 MHz: requant high-half multiply | 58.8 MHz |
+| Requant input register stage (`48e79c6`) | 58.5 MHz: `act_buffer` read enable into the bank row registers | 70.6 MHz: requant stage 1 sum into the high-half product | 75.4 MHz: weight-buffer write address into the `act_buffer` bank rows | 58.5 MHz |
 | Round six, four DSP-sized partial products (`a1352bc`, reverted) | Not finished: router2 still running when the job limit stopped it after two hours | 59.0 MHz: the weight buffer's read enable into the clock enables of its block RAMs (14.3 ns routing) | 58.2 MHz: requant stage 1, bias select and add | - |
 
 The second row is the lesson: registering the pool output was right, but alone it did not move the worst case,

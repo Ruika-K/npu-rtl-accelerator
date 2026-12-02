@@ -21,6 +21,9 @@ reproduce with open-source tools.
 - **Synthesized in CI.** sv2v + Yosys report the area per module on every push and nextpnr-ecp5 places and routes
   the core; the first report drove a round of RTL changes that cut the logic by more than half
   ([docs/synthesis.md](docs/synthesis.md)).
+- **Taken to GDS on SKY130.** The compute core goes through the open RTL-to-GDS flow (LibreLane: OpenROAD, Magic,
+  Netgen, KLayout) in CI with zero DRC, LVS and antenna errors and setup / hold met at every process corner:
+  34.5 MHz at the slow corner, about 70 MHz typical ([docs/asic.md](docs/asic.md)).
 - **Reproducible verification.** Pure-integer Python reference, self-checking SystemVerilog testbenches,
   Verilator lint and simulation in GitHub Actions, and a whole LeNet-5 that matches the model bit for bit.
   SystemVerilog assertions are bound to the RTL in every testbench, and CI fails if one of their cover
@@ -40,7 +43,7 @@ reproduce with open-source tools.
 │   ├── compute/             # requant_unit, pe, systolic_array, conv_engine, pool_engine, argmax_engine
 │   ├── host/                # axil_slave, npu_regs, host_mem_adapter, npu_dma (AXI4 master)
 │   ├── ctrl/                # npu_sequencer
-│   ├── mem/                 # sram_1r1w, act_buffer, weight_buffer
+│   ├── mem/                 # sram_1r1w, act_buffer, weight_buffer; sky130/: sram_1r1w on SKY130 SRAM macros
 │   └── chip/                # chip_top: reset sync, clock gate, APB bridge, async FIFO, pixel writer
 ├── tb/
 │   ├── common/              # SV reference functions, AXI4-Lite and APB master BFMs, AXI4 slave memory model
@@ -53,6 +56,7 @@ reproduce with open-source tools.
 ├── sim/filelists/           # Filelists shared by Verilator and VCS
 ├── docs/                    # Architecture, programming model, verification plan, decisions, synthesis, status
 ├── synth/                   # Yosys scripts (sv2v + synth_xilinx / synth_ecp5 + nextpnr)
+├── asic/                    # LibreLane configurations (SKY130), run summary and STA digest scripts
 ├── .github/workflows/       # CI
 ├── CONTRIBUTING.md          # Engineering conventions
 └── Makefile                 # lint / unit / smoke / ci targets
@@ -98,15 +102,15 @@ One image through the 8-layer program, read from the performance counters (`make
 
 | Layer | Shape | Cycles | Useful MACs | Note |
 | --- | --- | --- | --- | --- |
-| conv1 5x5, 1->6, pad 2 | 28x28x1 -> 28x28x6 | 2850 | 117.6K | 6 of 8 columns used, last column tile 4 of 8 lanes |
+| conv1 5x5, 1->6, pad 2 | 28x28x1 -> 28x28x6 | 2851 | 117.6K | 6 of 8 columns used, last column tile 4 of 8 lanes |
 | pool1 | -> 14x14x6 | 1365 | - | sequential FSM |
-| conv2 5x5, 6->16 | -> 10x10x16 | 6056 | 240K | 10 of 16 lanes in the last column tile |
+| conv2 5x5, 6->16 | -> 10x10x16 | 6057 | 240K | 10 of 16 lanes in the last column tile |
 | pool2 | -> 5x5x16 | 661 | - | |
-| fc1 400->120 | | 6134 | 48K | weight-bandwidth bound: 1 of 8 rows |
-| fc2 120->84 | | 1430 | 10.1K | |
-| fc3 84->10 | | 224 | 0.8K | |
+| fc1 400->120 | | 6135 | 48K | weight-bandwidth bound: 1 of 8 rows |
+| fc2 120->84 | | 1431 | 10.1K | |
+| fc3 84->10 | | 225 | 0.8K | |
 | argmax | | 35 | - | |
-| **Total** | | **18755** | **416.5K** | array busy 16288 cycles; 35% of the 64 MAC/cycle peak |
+| **Total** | | **18760** | **416.5K** | array busy 16288 cycles; 35% of the 64 MAC/cycle peak |
 
 All 100 test images in `model/data/mnist/program.txt` give the same class as the integer model (99 of 100 match the
 label); the first two images are also checked layer by layer, byte for byte. The float32 model scores 97.9% and
@@ -119,9 +123,9 @@ and the same cycle count (`make integ-cifar10`):
 
 | Layer | Shape | Cycles | Useful MACs | Note |
 | --- | --- | --- | --- | --- |
-| conv1 5x5, 3->6, pad 0 | 32x32x3 -> 28x28x6 | 8450 | 352.8K | K_total 75 per tile instead of 25 |
-| pool1 to argmax | as above | 15905 | 299K | identical to MNIST |
-| **Total** | | **24355** | **651.7K** | array busy 21888 cycles; 42% of the 64 MAC/cycle peak |
+| conv1 5x5, 3->6, pad 0 | 32x32x3 -> 28x28x6 | 8451 | 352.8K | K_total 75 per tile instead of 25 |
+| pool1 to argmax | as above | 15909 | 299K | identical to MNIST |
+| **Total** | | **24360** | **651.7K** | array busy 21888 cycles; 42% of the 64 MAC/cycle peak |
 
 All 100 test images in `model/data/cifar10/program.txt` (10 per class) give the same class as the integer model, 59
 match the label, and the first two are checked layer by layer. LeNet-5 is a small network for CIFAR-10: float32
@@ -136,8 +140,8 @@ Measured by `.github/workflows/synth.yml` on every push; details and the history
 
 | Target | Logic | Flip-flops | Block RAM | Multipliers | Fmax |
 | --- | --- | --- | --- | --- | --- |
-| Xilinx 7-series, Yosys `synth_xilinx` | 16.1K LUT + 1.9K MUXF | 15.0K | 40 RAMB36 + 1 RAMB18 | 110 DSP48E1 | - |
-| Lattice ECP5-85k, Yosys + nextpnr, placed and routed | 21.7K LUT4 (25%) | 15.4K | 81 DP16KD | 113 MULT18X18D | 58.8 to 60.6 MHz (3 seeds) |
+| Xilinx 7-series, Yosys `synth_xilinx` | 16.1K LUT + 1.9K MUXF | 16.0K | 40 RAMB36 + 1 RAMB18 | 110 DSP48E1 | - |
+| Lattice ECP5-85k, Yosys + nextpnr, placed and routed | 21.5K LUT4 (25%) | 16.2K | 81 DP16KD | 113 MULT18X18D | 58.5 to 75.4 MHz (3 seeds) |
 
 The first per-module report put the core at 51K LUTs, two thirds of it in the sequencer and the register file:
 variable-index selects of wide arrays, which sv2v and Yosys turn into barrel shifters. Rewriting those selects,
@@ -145,6 +149,19 @@ fetching the current descriptor word by word instead of selecting it whole, pipe
 and moving the descriptor table into a RAM, then removing the paths each routed build exposed, brought the core
 to the numbers above for 15 extra cycles per layer. Fmax is quoted over three placement seeds because one seed can
 hide a path that another exposes. At the worst of the three, one MNIST image takes about 0.32 ms.
+
+## ASIC (SKY130, open-source RTL-to-GDS)
+
+The compute core (`conv_engine`: the systolic array, the eight requantization units and their control) is
+hardened with LibreLane (OpenROAD, Magic, Netgen, KLayout) on SKY130 in GitHub Actions, signed off at every
+process corner ([docs/asic.md](docs/asic.md)):
+
+| Block | Die / cell area | Cells | DRC / LVS / antenna | Setup, slowest corner (ss 100 °C 1.60 V) | Typical corner (tt 25 °C 1.80 V) |
+| --- | --- | --- | --- | --- | --- |
+| `conv_engine` | 2.97 / 1.58 mm² | 188.5K | 0 / 0 / 0 | met at 30 ns: **34.5 MHz** | about 70 MHz |
+
+The memories map onto OpenRAM SRAM macros through `rtl/mem/sky130/sram_1r1w.sv`; both networks run bit-exact on
+the macro models (`make integ-sky130`). The whole `npu_top` with macros is next.
 
 ## Documentation
 

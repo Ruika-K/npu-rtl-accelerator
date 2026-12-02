@@ -304,3 +304,22 @@ This is the most important architectural decision in v1.
   handshake timing is drawn with `$urandom` when an item is created).
 - Cost: a Verilator build of about 10 minutes on a cache miss and about 5 minutes of tests per push; the UVM
   library's HDL backdoor is compiled out (no Verilator backend in the Accellera release, not used here).
+
+## ADR-022 RTL to GDS with LibreLane on SKY130 in CI, signed off at every corner
+
+- Context: M8 asks for a full open-source RTL-to-GDS run with clean DRC / LVS and real frequency, area and power.
+  The development machine cannot download the PDK; GitHub-hosted runners can, with a 6-hour job limit.
+- Choice: LibreLane 3.0.17 from its Nix flake (FOSSi binary cache), SKY130A / `sky130_fd_sc_hd`, run by
+  `.github/workflows/asic.yml` on changes under `asic/` or on demand. Sign-off is stricter than the flow's default:
+  setup and hold at every STA corner, post-route timing and design repair on, delay cells kept out of repair. The
+  first block is `conv_engine`, the logic that dominates the design and has no memories; the memories map onto
+  OpenRAM macros through a drop-in `sram_1r1w` (`rtl/mem/sky130/`) that is simulated on the macros' models.
+- Why: a CI flow makes every number reproducible from a commit. Slow-corner sign-off is what a real tape-out
+  needs; LibreLane's default (typical corner only) would have reported a design that fails at ss_100C_1v60. Runs 2
+  and 3 showed the remaining slow-corner path was structural (bias select through a 256-bit mux, then a 32-bit
+  add, in one cycle), so the fix went into the RTL: a requant input register stage, one cycle per drained layer.
+- Rejected: quoting the typical corner as the frequency; a DELAY synthesis strategy (no gain at ss, two hours
+  longer); restricting place-and-route corners (no effect, the resizer already uses every corner); the
+  behavioural memories as flip-flops in the ASIC (160 KB of registers).
+- Cost: about 4.5 hours of runner time per configuration; the flow's vectorless power estimate is not usable and
+  max-slew / cap / fanout warnings remain to be fixed (`docs/asic.md` section 4).

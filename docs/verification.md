@@ -79,6 +79,7 @@ testbench that contains the module runs its checker (`--assert`). Three kinds of
 | `pix_writer_sva` | Writes only with the grant; byte enables a run of low lanes; no stream byte taken while a pack waits |
 | `requant_unit_sva` | `valid_o` is `valid_i` delayed by RQ_PIPE_LAT; `q_o` inside [act_min, act_max] |
 | `act_buffer_sva`, `weight_buffer_sva` | Read valid exactly ABUF_RD_LAT / WBUF_RD_LAT cycles after the request |
+| `sram_1r1w_sva` (every bank of both buffers and the descriptor table) | No read and write of the same word in one cycle (undefined in the SKY130 SRAM macros, `docs/asic.md`) |
 | `systolic_array_sva` | The drain starts exactly N cycles after the last beat, only then, and presents columns 0..N-1 in order without a gap |
 | `conv_engine_sva` | Tile queue never overflows or underflows and is empty at done; exactly K_total beats per tile; the weight port is never claimed by a beat and a bias prefetch together; writes only with requant results; memory accesses only while busy |
 | `npu_sequencer_sva` | Engine starts are exclusive single pulses with the matching opcode (FC in its 1x1 view); a run ends with exactly one of done or err, in the cycle busy falls; the per-layer counts add up to the total |

@@ -4,14 +4,13 @@ Shared handoff between work sessions. Update it after every meaningful change; p
 
 ## Current milestone
 
-M1 to M6 are merged, both networks (MNIST and CIFAR-10) run bit-exact in `make ci`, and six rounds of timing
-closure on the open ECP5 flow raised the worst of three placement seeds from 40.4 to 58.8 MHz
-(`docs/synthesis.md`). The current work is M7, verification hardening. Step 1 (merged) bound SVA checkers to the
-RTL with cover-property closure in CI (ADR-019). Step 2 (merged) added a pyuvm environment for `npu_top` with a
-register-level reference model and functional-coverage closure (ADR-020); it found and fixed a one-cycle gap in
-which STATUS showed neither BUSY nor DONE. Step 3 (branch `feat/sv-uvm`) adds a SystemVerilog UVM environment with
-a register model, run on open-source Verilator 5.054 in CI (ADR-021): eight tests pass, every covergroup at 100%.
-M8 is the RTL-to-GDS flow.
+M1 to M7 are merged: both networks (MNIST and CIFAR-10) run bit-exact in `make ci`, the ECP5 flow places and routes
+the core at 58.5 MHz on the worst of three seeds (`docs/synthesis.md`), and verification runs SVA with cover
+closure, a pyuvm and a SystemVerilog UVM environment in CI (ADR-019 to ADR-021). The current work is M8, RTL to GDS
+on SKY130 (`docs/asic.md`, ADR-022). Step 1 (branch `feat/asic-flow`): LibreLane in GitHub Actions; `conv_engine`
+hardened with zero DRC / LVS / antenna errors and setup / hold met at every corner (34.5 MHz slow corner, about
+70 MHz typical); `sram_1r1w` on SKY130 OpenRAM macros, both networks bit-exact on the macro models. Step 2: the
+whole `npu_top` with an ASIC memory configuration (act_buffer 16 KB, weight_buffer 64 KB) and the macros.
 
 ## Completed
 
@@ -129,6 +128,15 @@ M8 is the RTL-to-GDS flow.
   - `make uvm` (Verilator 5.052+, stock Accellera UVM 2020.3.1) as its own CI job with a cached Verilator 5.054
     build; `make uvm-elab` (slang) in `make ci`; `make vcs-uvm` for VCS.
   - `gen_layer_vectors.py`: every kernel size with every padding class, a gap the covergroups exposed.
+- M8, step 1 (2026-11-30):
+  - `asic/`: LibreLane 3.0.17 configuration for `conv_engine`, `asic/summary.py` and `asic/sta_digest.py`;
+    `.github/workflows/asic.yml` runs it on GitHub Actions (Nix with the FOSSi cache, SKY130A from Ciel).
+  - Sign-off at every STA corner; post-route timing and design repair; no delay cells in repair.
+  - RTL: `requant_unit` input register stage (`RQ_PIPE_LAT` 7), one cycle per drained layer; ECP5 keep rule
+    updated (28 registers).
+  - `rtl/mem/sky130/sram_1r1w.sv` on OpenRAM macros, `make integ-sky130` in `make ci`;
+    `tb/sva/sram_1r1w_sva.sv` (no read and write of one word in a cycle), which found a stimulus-filter bug in
+    `act_buffer_tb`.
 
 ## Milestone plan
 
@@ -141,7 +149,7 @@ M8 is the RTL-to-GDS flow.
 | M5 | LeNet-5 end to end on MNIST and CIFAR-10, training and quantization scripts, CI green, README performance table | Done |
 | M6 | Synthesis flow and numbers, `chip_top` (CDC / APB bridge / clock gating), AXI4 master DMA | Done |
 | M7 | Verification hardening: SVA checkers and cover closure, cocotb / pyuvm environment with functional coverage, SystemVerilog UVM environment | Done |
-| M8 | RTL to GDS on SKY130 with the open flow (ASIC memory configuration, SRAM macros, DRC / LVS, frequency / area / power) | Planned |
+| M8 | RTL to GDS on SKY130 with the open flow (ASIC memory configuration, SRAM macros, DRC / LVS, frequency / area / power) | Step 1 done (`conv_engine` signed off, SRAM wrapper); step 2: whole `npu_top` |
 
 ## Verification evidence
 
@@ -209,6 +217,12 @@ M8 is the RTL-to-GDS flow.
 | 2026-11-26 | pyslang 12.2.0, Accellera UVM 2020.3.1 | `make uvm-elab` | `tb/uvm` with RTL and SVA checkers: 0 errors, 0 warnings; also 0 / 0 against IEEE 1800.2-2017. Injected type, member and covergroup errors are reported |
 | 2026-11-26 | Verilator 5.020 | `npu_vectors.svh` readers on the real files (UVM stubbed) | 68 layer cases with packed descriptors equal to `desc_pack`, 2000 descriptor vectors, MNIST program: 8 layers, 16208 weight words, 100 images, 7 traces on image 0 |
 | 2026-11-26 | Verilator 5.054 (source build), Accellera UVM 2020.3.1 | `make uvm` | 8 of 8 tests pass: reset values, bit-bash, memory walk of both buffers, 103 layer cases, 732 error and 302 NOP descriptor vectors, 33920 DMA bytes each way, 100 MNIST images agree with the integer model; `npu_full_test` coverage 100% on all five covergroups; about 5 minutes |
+| 2026-11-27 | LibreLane 3.0.17, SKY130A (GitHub Actions) | `conv_engine`, 25 ns, defaults | Flow complete; DRC, LVS, antenna clean; setup -5.6 ns and hold -0.16 ns at ss_100C_1v60 (typical +9.4 ns) |
+| 2026-11-28 | LibreLane 3.0.17 | `conv_engine`, post-route repair; 30 ns AREA 0 / 25 ns DELAY 1 | -3.9 ns at ss (29.5 MHz), hold clean / -6.8 ns, hold violated, job time limit in KLayout |
+| 2026-11-28 | LibreLane 3.0.17 | `conv_engine`, PnR corners ss / tt / ff, every corner signed off, 33 / 30 ns | Identical to the run before at 30 ns (the resizer already uses every corner); -3.7 ns at 33 ns |
+| 2026-11-30 | LibreLane 3.0.17 | `conv_engine` with the requant input stage, no delay cells, 30 / 40 ns | **Clean at every corner**: worst setup +1.01 ns at 30 ns (34.5 MHz ss), typical +15.6 ns, hold +0.12 ns; DRC / LVS / antenna 0; 2.97 mm² die, 188,532 cells; 28,972 / 60 / 204 max slew / cap / fanout warnings remain |
+| 2026-11-30 | Verilator 5.020 | `make unit integ`, `make integ-sky130` with the requant input stage | All pass; MNIST 18760, CIFAR-10 24360 cycles per image (+1 per drained layer); both networks 100 of 100 on the SRAM macro models |
+| 2026-11-30 | Yosys 0.33, nextpnr-ecp5 0.6 (GitHub Actions) | Three-seed sweep of `48e79c6` | 58.5 / 70.6 / 75.4 MHz; xc7 16075 LUT, 1909 MUXF, 16011 FF; ECP5 21463 LUT4 cells (25%), 16246 FF |
 | 2026-11-26 | Verilator 5.054 | `mutation_run.py --uvm-only`, 20 defects, assertions off | The UVM environment alone catches 14, the same set as the pyuvm scoreboard; hangs end at the handshake watchdogs, DMA defects at the AXI4 rule checks (the 4 KB defect was first seen only through coverage closure, which led to the rule checks) |
 | 2026-11-26 | Verilator 5.054 | First full UVM run | `cg_layer` at 81.9%: the layer vectors never used kernel sizes 2, 4, 6 or padding above 3. 35 directed cases added; `npu_top_tb` (103 cases), `conv_engine_tb` (75) and the UVM tests match the model on all of them |
 | 2026-11-26 | Verilator 5.020, cocotb | `mutation_run.py --cocotb`, 20 defects | SVA checkers 19, SystemVerilog testbenches alone 17, pyuvm scoreboard alone 14; every defect caught by at least one (details in `docs/verification.md` 2.3) |
@@ -226,9 +240,11 @@ M8 is the RTL-to-GDS flow.
 
 ## Next steps
 
-1. M8: RTL to GDS on SKY130.
-2. Optional: the UVM tests on Vivado XSim (free, UVM 1.2) or VCS as a second simulator.
-3. Timing, if more is wanted: physical measures only (`docs/synthesis.md`).
+1. M8 step 2: `npu_top` with an ASIC memory configuration (act_buffer 16 KB, weight_buffer 64 KB, both networks
+   still fit) and the SRAM macros, the flow split across jobs to stay inside the 6-hour limit.
+2. M8: fix the remaining max-slew / cap / fanout warnings; power from the switching activity of an MNIST inference.
+3. Optional: the UVM tests on Vivado XSim (free, UVM 1.2) or VCS as a second simulator.
+4. Timing, if more is wanted: physical measures only (`docs/synthesis.md`).
 
 ## Known limitations
 
@@ -260,6 +276,7 @@ Full reasoning in `docs/decisions.md`; this is an index.
 | 2026-11-11 | Assertions in bound checkers, cover-property closure as a CI gate (ADR-019) | RTL stays free of verification code; unreached scenarios become a measured, failing fact |
 | 2026-11-26 | A pyuvm environment with a register-level reference model driven by the monitor (ADR-020) | UVM structure in CI with the open simulator; checks bus behaviour against the spec, whatever the stimulus |
 | 2026-11-26 | A SystemVerilog UVM environment fed by golden-model files, run on Verilator 5.054 in CI (ADR-021) | Register model and built-in register sequences; one source of expected data; reproducible without a commercial simulator |
+| 2026-11-30 | LibreLane on SKY130 in GitHub Actions, signed off at every corner; requant input stage (ADR-022) | Reproducible RTL-to-GDS; the slow-corner path was structural, so the fix is in the RTL |
 
 ## VCS run log
 

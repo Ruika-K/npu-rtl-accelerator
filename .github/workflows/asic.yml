@@ -1,14 +1,12 @@
 name: ASIC
 
 # RTL to GDS on SKY130 with LibreLane (OpenROAD, Magic, Netgen, KLayout).
-# Long-running, so it runs on changes under asic/ and on demand, not on every push.
-# Each matrix entry is one run of the same design with a different clock target
-# and synthesis strategy.
+# About 4.5 hours per configuration, so it runs on changes under asic/ and on
+# demand, not on every push. Each matrix entry is one run (design, clock target).
 on:
   push:
     paths:
       - "asic/**"
-      - ".github/workflows/asic.yml"
   workflow_dispatch:
 
 jobs:
@@ -22,9 +20,6 @@ jobs:
           - design: conv_engine
             tag: p30
             overrides: -c CLOCK_PERIOD=30
-          - design: conv_engine
-            tag: p40
-            overrides: -c CLOCK_PERIOD=40
     env:
       LIBRELANE: github:librelane/librelane/3.0.17
       RUN: asic/${{ matrix.design }}/runs/${{ matrix.tag }}
